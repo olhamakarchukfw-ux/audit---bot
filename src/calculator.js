@@ -9,7 +9,7 @@
 //   не вдалося порахувати → «розберемо на діагностиці» і запрошення з аудиту.
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { GrammyError, InputFile } from 'grammy';
+import { GrammyError, InputFile, InputMediaBuilder } from 'grammy';
 import { config } from './config.js';
 import {
   CALC, getPerson, updatePerson, nextCalcProcessDue, nextCalcDeadlineDue,
@@ -27,7 +27,13 @@ const AUTO_PROCESS_MS = 60_000; // якщо «Готово» не натисну
 const MAX_ASKS = 2;             // скільки разів бот перепитує цифру
 const MAX_SCREENS = 5;
 const MAX_READ_ERRORS = 2;      // збої зчитування підряд, після яких здаємося
-const EXAMPLE_FILE = fileURLToPath(new URL('../materials/приклад-скріну-статистики.jpg', import.meta.url));
+// Картинки-приклади до інструкції «як зробити скріни» (надсилаються альбомом у цьому порядку).
+const EXAMPLE_FILES = [
+  'калькулятор-1-де-шукати.jpg',
+  'калькулятор-2-глядачі.jpg',
+  'калькулятор-3-відвідування-профілю.jpg',
+  'калькулятор-4-нові-читачі.jpg',
+].map((name) => fileURLToPath(new URL(`../materials/${name}`, import.meta.url)));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const json = (s, fallback) => {
   try {
@@ -215,7 +221,25 @@ async function removeKeyboard(ctx) {
   await ctx.editMessageReplyMarkup({ reply_markup: { inline_keyboard: [] } }).catch(() => {});
 }
 
-let exampleFileId = null; // після першого надсилання Telegram дає id картинки — далі шлемо за ним
+// Після першого надсилання Telegram дає id картинок — далі шлемо за ними, без повторного завантаження.
+let exampleFileIds = null;
+
+async function sendExamples(ctx) {
+  const files = EXAMPLE_FILES.filter((f) => existsSync(f));
+  if (!exampleFileIds && !files.length) {
+    console.warn('Немає картинок-прикладів materials/калькулятор-*.jpg — інструкція без картинок');
+    return;
+  }
+  const sources = exampleFileIds || files.map((f) => new InputFile(f));
+  try {
+    const msgs = await ctx.replyWithMediaGroup(sources.map((src) => InputMediaBuilder.photo(src)));
+    const ids = msgs.map((m) => m.photo?.at(-1)?.file_id).filter(Boolean);
+    if (ids.length === sources.length) exampleFileIds = ids;
+  } catch (e) {
+    console.error('Не вдалося надіслати картинки-приклади:', e.message);
+    exampleFileIds = null;
+  }
+}
 
 export async function onCalcYes(ctx) {
   await ctx.answerCallbackQuery();
@@ -234,21 +258,9 @@ export async function onCalcYes(ctx) {
   });
   syncRow(updated);
 
-  const hasExample = exampleFileId || existsSync(EXAMPLE_FILE);
-  await ctx.reply(t(KEYS.calcHowTo), hasExample ? {} : { reply_markup: calcDoneKeyboard() });
-  if (!hasExample) {
-    console.warn('Немає materials/приклад-скріну-статистики.jpg — інструкція без картинки-прикладу');
-    return;
-  }
-  try {
-    const msg = await ctx.replyWithPhoto(exampleFileId || new InputFile(EXAMPLE_FILE), {
-      reply_markup: calcDoneKeyboard(),
-    });
-    exampleFileId = msg.photo?.at(-1)?.file_id || exampleFileId;
-  } catch (e) {
-    console.error('Не вдалося надіслати картинку-приклад:', e.message);
-    await ctx.reply(t(KEYS.calcNoScreensYet), { reply_markup: calcDoneKeyboard() });
-  }
+  // Спершу картинки-приклади, під ними інструкція з кнопкою «Готово» (до альбому кнопку не прикріпити).
+  await sendExamples(ctx);
+  await ctx.reply(t(KEYS.calcHowTo), { reply_markup: calcDoneKeyboard() });
 }
 
 export async function onCalcNo(ctx) {
