@@ -1,7 +1,7 @@
 // Перевірка без запуску бота: чи всі тексти на місці і чи збирається промпт.
 // Запуск: npm run check
 import { t, KEYS, missingKeys } from './texts.js';
-import { buildSystemPrompt } from './prompt.js';
+import { buildSystemPrompt, calculatorPrompt } from './prompt.js';
 
 let ok = true;
 
@@ -18,6 +18,17 @@ if (prompt.includes('{{ПРИКЛАД_АУДИТУ}}') || !prompt.includes('По
   console.log('✗ Приклад аудиту не вставився в промпт');
 } else {
   console.log(`✓ Промпт зібрано: ${prompt.length} символів`);
+}
+
+if (!prompt.includes('===ЗАПРОШЕННЯ===')) {
+  ok = false;
+  console.log('✗ У prompts/audit.md немає маркера ===ЗАПРОШЕННЯ===');
+}
+if (!calculatorPrompt().includes('JSON')) {
+  ok = false;
+  console.log('✗ Не знайдено prompts/calculator.md');
+} else {
+  console.log('✓ Промпт калькулятора на місці');
 }
 
 console.log('\nПриклад тексту:\n' + t(KEYS.ownerDiagnostics, { name: 'Олена', tg: 'olena_tg', ig: 'olena.ig' }));

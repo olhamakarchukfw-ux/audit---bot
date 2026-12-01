@@ -10,6 +10,7 @@ const { normalizeIg } = await import('./nick.js');
 const { bot } = await import('./bot.js');
 const { startWorker } = await import('./audit.js');
 const { startFollowups } = await import('./followups.js');
+const { startCalculator } = await import('./calculator.js');
 
 // ---------- Веб-сервер ----------
 
@@ -72,6 +73,7 @@ async function startBot() {
 startBot();
 startWorker();
 startFollowups();
+startCalculator();
 
 // Попередження в логах, якщо чогось не вистачає (бот при цьому працює).
 for (const [name, value] of [

@@ -5,6 +5,12 @@ import { fileURLToPath } from 'node:url';
 const PROMPT_FILE = fileURLToPath(new URL('../prompts/audit.md', import.meta.url));
 const EXAMPLE_FILE = fileURLToPath(new URL('../materials/приклад-аудиту.md', import.meta.url));
 const PLACEHOLDER = '{{ПРИКЛАД_АУДИТУ}}';
+const CALC_PROMPT_FILE = fileURLToPath(new URL('../prompts/calculator.md', import.meta.url));
+
+// Промпт зчитування скрінів статистики для калькулятора. Читається щоразу, тож правки діють після деплою.
+export function calculatorPrompt() {
+  return readFileSync(CALC_PROMPT_FILE, 'utf8').trim();
+}
 
 export function buildSystemPrompt() {
   const prompt = readFileSync(PROMPT_FILE, 'utf8');

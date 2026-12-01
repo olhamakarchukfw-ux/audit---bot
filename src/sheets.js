@@ -1,7 +1,7 @@
 // Відправка даних у Google-таблицю через опублікований Apps Script.
 // Рядок шукається за ніком Instagram: якщо є — оновлюється, якщо немає — додається.
 import { config } from './config.js';
-import { STATUS_LABEL } from './db.js';
+import { STATUS_LABEL, CALC, CALC_LABEL } from './db.js';
 
 export function formatKyiv(ms) {
   return new Intl.DateTimeFormat('uk-UA', {
@@ -47,6 +47,25 @@ async function post(payload) {
 // Записи йдуть по черзі, щоб статуси не переплуталися місцями.
 let queue = Promise.resolve();
 
+// Колонки калькулятора: R | V | F | C | Дірка | Калькулятор. Порожні поля не надсилаються,
+// тому таблиця не стирає того, що вже записано.
+function calcColumns(person) {
+  const out = {};
+  if (person.calc_status) out.calc = CALC_LABEL[person.calc_status] || person.calc_status;
+  if (person.calc_hole) out.hole = person.calc_hole;
+  if (person.calc_status === CALC.DONE && person.calc_values) {
+    try {
+      const v = JSON.parse(person.calc_values);
+      for (const [key, col] of [['R', 'r'], ['V', 'v'], ['F', 'f'], ['C', 'c']]) {
+        if (typeof v[key] === 'number') out[col] = v[key];
+      }
+    } catch {
+      // пошкоджений запис — пропускаємо
+    }
+  }
+  return out;
+}
+
 // extra: { analysis, text } — додаткові колонки, коли вони з'являються.
 export function syncRow(person, extra = {}) {
   if (!config.sheetsUrl || !person?.ig) return Promise.resolve(false);
@@ -57,6 +76,7 @@ export function syncRow(person, extra = {}) {
     name: person.name || '',
     tg: person.tg_username ? '@' + person.tg_username : '',
     status: STATUS_LABEL[person.status] || person.status,
+    ...calcColumns(person),
     ...extra,
   };
   queue = queue.then(() => post(payload)).catch(() => false);

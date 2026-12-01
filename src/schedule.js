@@ -23,8 +23,9 @@ export function isQuiet(ms) {
   return from > to ? hour >= from || hour < to : hour >= from && hour < to;
 }
 
-export function computeSendAt(startedAt, nowMs = Date.now()) {
-  let t = Math.max(nowMs, startedAt + rand(config.delayMin, config.delayMax) * MIN);
+// Якщо момент припадає на тихі години — переносить на QUIET_TO:00–:59 найближчого ранку.
+export function shiftOutOfQuiet(ms) {
+  let t = ms;
   if (!isQuiet(t)) return Math.round(t);
 
   // Шукаємо найближчий початок години QUIET_TO за Києвом (крок 1 хвилина, максимум доба).
@@ -32,4 +33,8 @@ export function computeSendAt(startedAt, nowMs = Date.now()) {
   const { minute } = localHourMinute(t);
   t -= minute * MIN; // рівно QUIET_TO:00
   return Math.round(t + rand(0, 59) * MIN);
+}
+
+export function computeSendAt(startedAt, nowMs = Date.now()) {
+  return shiftOutOfQuiet(Math.max(nowMs, startedAt + rand(config.delayMin, config.delayMax) * MIN));
 }

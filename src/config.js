@@ -40,6 +40,12 @@ export const config = {
   channelAfterDiagHours: num('CHANNEL_AFTER_DIAG_HOURS', 72),
   askOwnerAfterHours: num('ASK_OWNER_AFTER_HOURS', 168), // через тиждень питаємо Ольгу, чи людина прийшла
 
+  // Калькулятор «Де твій акаунт губить клієнтів»
+  calcThresholdA: num('CALC_THRESHOLD_A', 0.03),  // норма: зі 100, хто бачить, у профіль заходять 3
+  calcThresholdB: num('CALC_THRESHOLD_B', 0.10),  // норма: зі 100, хто зайшов, підписуються 10
+  calcThresholdR: num('CALC_THRESHOLD_R', 1000),  // норма: охоплених акаунтів за 30 днів
+  calcWaitMinutes: num('CALC_WAIT_MINUTES', 120), // скільки чекати відповіді на пропозицію або скрінів
+
   port: num('PORT', 3000),
 };
 

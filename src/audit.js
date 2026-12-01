@@ -1,16 +1,16 @@
 // Робочий цикл: робить аудити (Apify → Claude) і надсилає готові за розкладом.
 // Усе зберігається в базі, тож після перезапуску бота робота продовжується з того самого місця.
 import { GrammyError } from 'grammy';
-import { config } from './config.js';
 import { STATUS, nextAuditDue, nextSendDue, updatePerson } from './db.js';
 import { fetchProfile, downloadImage, PageUnreadableError } from './apify.js';
-import {
-  buildProfileContent, buildScreenshotsContent, generateAudit, toTelegramHtml, toPlainText,
-} from './claude.js';
+import { buildProfileContent, buildScreenshotsContent, generateAudit, toPlainText } from './claude.js';
 import { computeSendAt } from './schedule.js';
 import { syncRow, formatKyiv } from './sheets.js';
 import { t, KEYS } from './texts.js';
-import { getApi, notifyAuditFailed, doneKeyboard, diagnosticsKeyboard } from './notify.js';
+import {
+  getApi, notifyAuditFailed, doneKeyboard, diagnosticsKeyboard, sendFormatted, telegramImage,
+} from './notify.js';
+import { offerCalculator } from './calculator.js';
 
 const MIN = 60_000;
 const MAX_ATTEMPTS = 3;
@@ -57,16 +57,6 @@ export function startWorker() {
   sendTick();
 }
 
-async function telegramImage(fileId) {
-  try {
-    const file = await getApi().getFile(fileId);
-    return await downloadImage(`https://api.telegram.org/file/bot${config.botToken}/${file.file_path}`);
-  } catch (e) {
-    console.error('Не вдалося завантажити скріншот:', e.message);
-    return null;
-  }
-}
-
 async function runAudit(person) {
   const tg = person.tg_id;
   const screenshots = JSON.parse(person.screenshots || '[]');
@@ -74,6 +64,7 @@ async function runAudit(person) {
 
   try {
     let content;
+    let bioLink = null; // за скріншотами наявність посилання в шапці невідома
     if (screenshots.length) {
       const images = (await Promise.all(screenshots.map(telegramImage))).filter(Boolean);
       if (!images.length) throw new Error('Не вдалося завантажити жодного скріншоту');
@@ -84,22 +75,29 @@ async function runAudit(person) {
       const covers = await Promise.all(posts.map((p) => downloadImage(p.displayUrl)));
       console.log(`@${person.ig}: ${posts.length} публікацій, обкладинок завантажено ${covers.filter(Boolean).length}`);
       content = buildProfileContent(profile, covers);
+      bioLink = profile.externalUrl || profile.externalUrls?.length ? 'yes' : 'no';
     }
 
     // Якщо минула спроба обірвалась на ліміті довжини — просимо Claude думати коротше.
     const truncatedBefore = (person.last_error || '').includes('max_tokens');
-    const { analysis, messages } = await generateAudit(content, truncatedBefore ? { effort: 'medium' } : {});
+    const { analysis, messages, invite } = await generateAudit(content, truncatedBefore ? { effort: 'medium' } : {});
     const sendAt = computeSendAt(person.started_at || person.created_at);
     const updated = updatePerson(tg, {
       status: STATUS.READY,
       analysis,
       messages: JSON.stringify(messages),
+      invite,
+      bio_link: bioLink,
       send_at: sendAt,
       sent_parts: 0,
       last_error: null,
+      // Новий аудит (зокрема після /retry) — калькулятор з чистого аркуша.
+      invite_at: null, calc_status: null, calc_deadline: null, calc_screens: null, calc_process_at: null,
+      calc_values: null, calc_missing: null, calc_asks: 0, calc_errors: 0, calc_hole: null,
     });
-    console.log(`Аудит для @${person.ig} готовий (${messages.length} повідомл.), надсилання ${formatKyiv(sendAt)}`);
-    syncRow(updated, { analysis: toPlainText(analysis), text: messages.map(toPlainText).join('\n\n———\n\n') });
+    console.log(`Аудит для @${person.ig} готовий (${messages.length} повідомл. + запрошення: ${invite ? 'так' : 'ні'}), надсилання ${formatKyiv(sendAt)}`);
+    const fullText = [...messages, ...(invite ? [invite] : [])].map(toPlainText).join('\n\n———\n\n');
+    syncRow(updated, { analysis: toPlainText(analysis), text: fullText });
     if (sendAt <= Date.now()) sendTick();
   } catch (e) {
     if (e instanceof PageUnreadableError) {
@@ -128,31 +126,22 @@ async function runAudit(person) {
   }
 }
 
-// Надсилає з жирним шрифтом; якщо Telegram не прийняв розмітку — надсилає той самий текст без неї.
-async function sendFormatted(chatId, text, extra) {
-  try {
-    return await getApi().sendMessage(chatId, toTelegramHtml(text), { parse_mode: 'HTML', ...extra });
-  } catch (e) {
-    if (e instanceof GrammyError && e.error_code === 400 && /parse|entit/i.test(e.description)) {
-      console.warn('Telegram не прийняв розмітку, надсилаю без неї:', e.description);
-      return getApi().sendMessage(chatId, toPlainText(text), extra);
-    }
-    throw e;
-  }
-}
-
+// Аудит з окремим запрошенням (після 1.12.2026): повідомлення без кнопки, далі пропозиція калькулятора.
+// Аудит, зроблений до появи калькулятора (запрошення немає): як раніше, кнопка «Діагностика» під останнім.
 async function sendAudit(person) {
   const tg = person.tg_id;
   const messages = JSON.parse(person.messages || '[]');
+  const withCalculator = Boolean(person.invite);
   try {
     for (let i = person.sent_parts || 0; i < messages.length; i++) {
       const last = i === messages.length - 1;
       // Перше повідомлення починається із заголовка з texts/messages.md («ТВІЙ АУДИТ ГОТОВИЙ»).
       const text = i === 0 ? `${t(KEYS.auditHeader, { ig: person.ig })}\n\n${messages[i]}` : messages[i];
-      await sendFormatted(tg, text, last ? { reply_markup: diagnosticsKeyboard() } : {});
+      await sendFormatted(tg, text, last && !withCalculator ? { reply_markup: diagnosticsKeyboard() } : {});
       updatePerson(tg, { sent_parts: i + 1 });
-      if (!last) await sleep(2000);
+      await sleep(2000);
     }
+    if (withCalculator) await offerCalculator(person);
     const updated = updatePerson(tg, { status: STATUS.SENT, sent_at: Date.now() });
     console.log(`Аудит надіслано @${person.ig}`);
     syncRow(updated);

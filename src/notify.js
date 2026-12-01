@@ -1,7 +1,10 @@
-// Повідомлення Ользі від бота.
+// Повідомлення Ользі від бота, кнопки і спільні функції надсилання людям.
+import { GrammyError } from 'grammy';
 import { config } from './config.js';
 import { t, tHtml, escapeHtml, KEYS } from './texts.js';
 import { rememberOwnerMessage } from './db.js';
+import { toTelegramHtml, toPlainText } from './claude.js';
+import { downloadImage } from './apify.js';
 
 let api = null;
 export function setApi(botApi) {
@@ -18,11 +21,44 @@ export const doneKeyboard = () => ({
 export const diagnosticsKeyboard = () => ({
   inline_keyboard: [[{ text: t(KEYS.diagnosticsButton), callback_data: 'diag' }]],
 });
+export const calcOfferKeyboard = () => ({
+  inline_keyboard: [[
+    { text: t(KEYS.calcYesButton), callback_data: 'calc_yes' },
+    { text: t(KEYS.calcNoButton), callback_data: 'calc_no' },
+  ]],
+});
+export const calcDoneKeyboard = () => ({
+  inline_keyboard: [[{ text: t(KEYS.doneButton), callback_data: 'calc_done' }]],
+});
 export const shareContactKeyboard = () => ({
   keyboard: [[{ text: t(KEYS.shareContactButton), request_contact: true }]],
   resize_keyboard: true,
   one_time_keyboard: true,
 });
+
+// Надсилає з жирним шрифтом (**так**); якщо Telegram не прийняв розмітку — той самий текст без неї.
+export async function sendFormatted(chatId, text, extra = {}) {
+  try {
+    return await api.sendMessage(chatId, toTelegramHtml(text), { parse_mode: 'HTML', ...extra });
+  } catch (e) {
+    if (e instanceof GrammyError && e.error_code === 400 && /parse|entit/i.test(e.description)) {
+      console.warn('Telegram не прийняв розмітку, надсилаю без неї:', e.description);
+      return api.sendMessage(chatId, toPlainText(text), extra);
+    }
+    throw e;
+  }
+}
+
+// Завантажує картинку, яку людина надіслала в бот, у форматі для Claude. null — якщо не вдалося.
+export async function telegramImage(fileId) {
+  try {
+    const file = await api.getFile(fileId);
+    return await downloadImage(`https://api.telegram.org/file/bot${config.botToken}/${file.file_path}`);
+  } catch (e) {
+    console.error('Не вдалося завантажити картинку з Telegram:', e.message);
+    return null;
+  }
+}
 
 export function personVars(person, extra = {}) {
   return { name: person.name, tg: person.tg_username, ig: person.ig, ...extra };

@@ -59,6 +59,19 @@ ensureColumn('people', 'channel_at', 'INTEGER');             // коли над�
 ensureColumn('people', 'noshow', 'INTEGER NOT NULL DEFAULT 0'); // неявка на діагностику (див. NOSHOW)
 ensureColumn('people', 'followups', 'TEXT');                 // журнал дотисків
 ensureColumn('people', 'asked_at', 'INTEGER');               // коли бот запитав Ольгу, чи людина прийшла
+// Калькулятор «Де твій акаунт губить клієнтів» (1.12.2026)
+ensureColumn('people', 'invite', 'TEXT');                    // запрошення на діагностику з аудиту (===ЗАПРОШЕННЯ===)
+ensureColumn('people', 'invite_at', 'INTEGER');              // коли надіслано запрошення з кнопкою «Діагностика»
+ensureColumn('people', 'bio_link', 'TEXT');                  // посилання в шапці за даними аудиту: yes / no / NULL (невідомо)
+ensureColumn('people', 'calc_status', 'TEXT');               // див. CALC
+ensureColumn('people', 'calc_deadline', 'INTEGER');          // коли надіслати запрошення, якщо людина мовчить
+ensureColumn('people', 'calc_screens', 'TEXT');              // JSON-масив file_id скрінів статистики (ще не зчитаних)
+ensureColumn('people', 'calc_process_at', 'INTEGER');        // коли зчитувати отримані скріни
+ensureColumn('people', 'calc_values', 'TEXT');               // JSON {R, V, F, C}: уже відомі цифри
+ensureColumn('people', 'calc_missing', 'TEXT');              // JSON-масив цифр, які бот попросив написати
+ensureColumn('people', 'calc_asks', 'INTEGER NOT NULL DEFAULT 0');   // скільки разів бот перепитував
+ensureColumn('people', 'calc_errors', 'INTEGER NOT NULL DEFAULT 0'); // збої зчитування підряд
+ensureColumn('people', 'calc_hole', 'TEXT');                 // А / Б / В / немає
 
 // Ті, хто натиснув «Діагностика» до появи дотисків: беремо час останнього оновлення.
 db.exec("UPDATE people SET diag_at = updated_at WHERE status = 'diagnostics' AND diag_at IS NULL");
@@ -75,6 +88,25 @@ export const STATUS = {
   SENT: 'sent',
   DIAGNOSTICS: 'diagnostics',
   ERROR: 'error',
+};
+
+// Стан калькулятора і як він пишеться в таблиці (колонка «Калькулятор»)
+export const CALC = {
+  OFFERED: 'offered',
+  AWAITING: 'awaiting',
+  DONE: 'done',
+  FAILED: 'failed',
+  DECLINED: 'declined',
+  NO_ANSWER: 'no_answer',
+};
+
+export const CALC_LABEL = {
+  [CALC.OFFERED]: 'запропоновано',
+  [CALC.AWAITING]: 'чекаю скрін',
+  [CALC.DONE]: 'пораховано',
+  [CALC.FAILED]: 'не пораховано',
+  [CALC.DECLINED]: 'не зараз',
+  [CALC.NO_ANSWER]: 'без відповіді',
 };
 
 export const STATUS_LABEL = {
@@ -136,15 +168,44 @@ const UPDATABLE = new Set([
   'ig', 'status', 'analysis', 'messages', 'screenshots', 'attempts',
   'next_try_at', 'send_at', 'sent_at', 'started_at', 'sent_parts', 'phone', 'last_error',
   'diag_at', 'reminder_at', 'channel_at', 'noshow', 'followups', 'asked_at',
+  'invite', 'invite_at', 'bio_link', 'calc_status', 'calc_deadline', 'calc_screens', 'calc_process_at',
+  'calc_values', 'calc_missing', 'calc_asks', 'calc_errors', 'calc_hole',
 ]);
 
 // ---------- Дотиски ----------
 
-// Не натиснули «Діагностика»: нагадування через remindMs після надсилання аудиту
+// Не натиснули «Діагностика»: нагадування через remindMs після запрошення на діагностику.
+// Поки людина в калькуляторі і запрошення ще не отримала, нагадування не надсилається.
+// Аудити, надіслані до появи калькулятора (calc_status порожній), рахуються від надсилання аудиту.
 export function dueReminders(remindMs) {
   return db
-    .prepare('SELECT * FROM people WHERE status = ? AND reminder_at IS NULL AND sent_at <= ?')
+    .prepare(
+      `SELECT * FROM people WHERE status = ? AND reminder_at IS NULL
+         AND (calc_status IS NULL OR invite_at IS NOT NULL)
+         AND COALESCE(invite_at, sent_at) <= ?`,
+    )
     .all(STATUS.SENT, Date.now() - remindMs);
+}
+
+// Калькулятор: час зчитати отримані скріни
+export function nextCalcProcessDue() {
+  return (
+    db
+      .prepare('SELECT * FROM people WHERE calc_status = ? AND calc_process_at <= ? ORDER BY calc_process_at LIMIT 1')
+      .get(CALC.AWAITING, now()) ?? null
+  );
+}
+
+// Калькулятор: людина мовчить, а запрошення ще не надіслано
+export function nextCalcDeadlineDue() {
+  return (
+    db
+      .prepare(
+        `SELECT * FROM people WHERE calc_status IN (?, ?) AND invite_at IS NULL
+           AND calc_process_at IS NULL AND calc_deadline <= ? ORDER BY calc_deadline LIMIT 1`,
+      )
+      .get(CALC.OFFERED, CALC.AWAITING, now()) ?? null
+  );
 }
 
 // Позначені як «не прийшла», ще без пропозиції іншого часу

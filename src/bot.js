@@ -10,6 +10,7 @@ import { normalizeIg } from './nick.js';
 import { syncRow } from './sheets.js';
 import { startAudit } from './audit.js';
 import { handleOwnerAnswer } from './followups.js';
+import { onCalcYes, onCalcNo, onCalcDone, onCalcScreen, onCalcText, tick as calcTick } from './calculator.js';
 import { setApi, notifyOwner, doneKeyboard, shareContactKeyboard } from './notify.js';
 
 export const bot = new Bot(config.botToken);
@@ -106,6 +107,11 @@ bot.callbackQuery('screens_done', async (ctx) => {
   syncRow(updated);
   startAudit();
 });
+
+// Калькулятор «Де твій акаунт губить клієнтів»
+bot.callbackQuery('calc_yes', onCalcYes);
+bot.callbackQuery('calc_no', onCalcNo);
+bot.callbackQuery('calc_done', onCalcDone);
 
 bot.callbackQuery('diag', async (ctx) => {
   await ctx.answerCallbackQuery();
@@ -208,6 +214,13 @@ bot.on('message', async (ctx, next) => {
       return;
     }
     if (m.text && looksLikeNick(m.text)) return beginAudit(ctx, normalizeIg(m.text));
+  }
+
+  // Після аудиту: скріни статистики і числа текстом ідуть у калькулятор, а не Ользі.
+  if (person.status === STATUS.SENT || person.status === STATUS.DIAGNOSTICS) {
+    const fileId = imageFileId(m);
+    if (fileId && onCalcScreen(person, fileId)) return calcTick();
+    if (m.text && (await onCalcText(person, m.text))) return;
   }
 
   return forwardToOwner(ctx, person);
