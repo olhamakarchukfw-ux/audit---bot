@@ -4,7 +4,7 @@ import { config } from './config.js';
 import { t, KEYS } from './texts.js';
 import {
   STATUS, NOSHOW, getPerson, upsertPerson, updatePerson, deletePerson,
-  resolveStartCode, personByOwnerMessage, rememberOwnerMessage, getPersonByIg,
+  resolveStartCode, personByOwnerMessage, rememberOwnerMessage, getPersonByIg, personByObjectionMessage,
 } from './db.js';
 import { normalizeIg } from './nick.js';
 import { syncRow } from './sheets.js';
@@ -12,6 +12,7 @@ import { startAudit } from './audit.js';
 import { handleOwnerAnswer } from './followups.js';
 import { onCalcYes, onCalcNo, onCalcDone, onCalcScreen, onCalcText, tick as calcTick } from './calculator.js';
 import { setApi, notifyOwner, doneKeyboard, shareContactKeyboard } from './notify.js';
+import { askSource, onSource, askOutcome, onOutcome, onObjectionReply } from './sales.js';
 
 export const bot = new Bot(config.botToken);
 setApi(bot.api);
@@ -37,6 +38,8 @@ async function beginAudit(ctx, ig) {
   await ctx.reply(t(KEYS.greetingWithNick, { ig }));
   syncRow(person);
   startAudit();
+  // Ользі: нова заявка на аудит + «Реклама / Органіка» (один раз на людину).
+  askSource(person).catch((e) => console.error('Не вдалося запитати Ольгу про джерело:', e.message));
 }
 
 async function replyRepeatStart(ctx, person) {
@@ -158,7 +161,16 @@ bot.callbackQuery(/^(came|noshow):(\d+)$/, async (ctx) => {
   await ctx
     .editMessageText(`${original.text}\n\n${note}`, { entities: original.entities, link_preview_options: { is_disabled: true } })
     .catch(() => ctx.editMessageReplyMarkup({ reply_markup: { inline_keyboard: [] } }).catch(() => {}));
+  // «Була» → що вирішила людина (пакет або «Відмовилась»).
+  if (answer === 'came') {
+    const person = getPerson(Number(tgId));
+    if (person) await askOutcome(person).catch((e) => console.error('Не вдалося запитати про результат:', e.message));
+  }
 });
+
+// Аналітика: джерело і результат після діагностики (кнопки в повідомленнях Ользі).
+bot.callbackQuery(/^src:(ad|org):(\d+)$/, (ctx) => (isOwner(ctx) ? onSource(ctx) : ctx.answerCallbackQuery()));
+bot.callbackQuery(/^buy:(\d+|no):(\d+)$/, (ctx) => (isOwner(ctx) ? onOutcome(ctx) : ctx.answerCallbackQuery()));
 
 // ---------- Повідомлення ----------
 
@@ -166,6 +178,9 @@ bot.callbackQuery(/^(came|noshow):(\d+)$/, async (ctx) => {
 bot.on('message', async (ctx, next) => {
   const replyTo = ctx.message.reply_to_message;
   if (!isOwner(ctx) || !replyTo) return next();
+  // Reply на «Що відповіла людина?» — це заперечення для таблиці, людині не надсилається.
+  const objectionOf = personByObjectionMessage(replyTo.message_id);
+  if (objectionOf) return onObjectionReply(ctx, objectionOf);
   const person = personByOwnerMessage(replyTo.message_id);
   if (!person) return next();
   try {

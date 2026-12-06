@@ -72,6 +72,14 @@ ensureColumn('people', 'calc_missing', 'TEXT');              // JSON-масив 
 ensureColumn('people', 'calc_asks', 'INTEGER NOT NULL DEFAULT 0');   // скільки разів бот перепитував
 ensureColumn('people', 'calc_errors', 'INTEGER NOT NULL DEFAULT 0'); // збої зчитування підряд
 ensureColumn('people', 'calc_hole', 'TEXT');                 // А / Б / В / немає
+// Аналітика продажів (6.12.2026)
+ensureColumn('people', 'met', 'INTEGER');                    // 1 — Ольга відмітила «Була» на діагностиці
+ensureColumn('people', 'source', 'TEXT');                    // звідки прийшла: реклама / органіка (відмічає Ольга)
+ensureColumn('people', 'src_msg', 'INTEGER');                // повідомлення Ользі з питанням про джерело (щоб не питати двічі)
+ensureColumn('people', 'outcome', 'TEXT');                   // після діагностики: назва пакета або «відмовилась»
+ensureColumn('people', 'amount', 'INTEGER');                 // сума покупки, €
+ensureColumn('people', 'objection', 'TEXT');                 // що відповіла людина, якщо не купила
+ensureColumn('people', 'objection_msg', 'INTEGER');          // повідомлення Ользі «Що відповіла?» (на нього вона робить Reply)
 
 // Ті, хто натиснув «Діагностика» до появи дотисків: беремо час останнього оновлення.
 db.exec("UPDATE people SET diag_at = updated_at WHERE status = 'diagnostics' AND diag_at IS NULL");
@@ -170,6 +178,7 @@ const UPDATABLE = new Set([
   'diag_at', 'reminder_at', 'channel_at', 'noshow', 'followups', 'asked_at',
   'invite', 'invite_at', 'bio_link', 'calc_status', 'calc_deadline', 'calc_screens', 'calc_process_at',
   'calc_values', 'calc_missing', 'calc_asks', 'calc_errors', 'calc_hole',
+  'met', 'source', 'src_msg', 'outcome', 'amount', 'objection', 'objection_msg',
 ]);
 
 // ---------- Дотиски ----------
@@ -277,6 +286,11 @@ export function rememberOwnerMessage(ownerMsgId, tgId) {
     tgId,
     now(),
   );
+}
+
+// Ольга відповіла (Reply) на питання «Що відповіла людина?» — це заперечення, а не відповідь людині.
+export function personByObjectionMessage(ownerMsgId) {
+  return db.prepare('SELECT * FROM people WHERE objection_msg = ?').get(ownerMsgId) ?? null;
 }
 
 export function personByOwnerMessage(ownerMsgId) {

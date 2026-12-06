@@ -1,7 +1,7 @@
 // Відправка даних у Google-таблицю через опублікований Apps Script.
 // Рядок шукається за ніком Instagram: якщо є — оновлюється, якщо немає — додається.
 import { config } from './config.js';
-import { STATUS_LABEL, CALC, CALC_LABEL } from './db.js';
+import { STATUS, STATUS_LABEL, NOSHOW, CALC, CALC_LABEL } from './db.js';
 
 export function formatKyiv(ms) {
   return new Intl.DateTimeFormat('uk-UA', {
@@ -66,6 +66,28 @@ function calcColumns(person) {
   return out;
 }
 
+// Колонки аналітики: Джерело | Результат | Сума, € | Заперечення
+function salesColumns(person) {
+  const out = {};
+  if (person.source) out.source = person.source;
+  if (person.outcome) {
+    out.outcome = person.outcome;
+    out.amount = typeof person.amount === 'number' ? person.amount : ''; // «відмовилась» стирає суму
+  }
+  if (person.objection) out.objection = person.objection;
+  return out;
+}
+
+// Після діагностики статус у таблиці уточнюється відповіддю Ольги «Була / Не прийшла»,
+// щоб наступні записи (джерело, пакет, заперечення) не повертали «хоче на діагностику».
+function statusLabel(person) {
+  if (person.status === STATUS.DIAGNOSTICS) {
+    if (person.met) return 'була на діагностиці';
+    if (person.noshow === NOSHOW.FLAGGED || person.noshow === NOSHOW.REMINDED) return 'не прийшла на діагностику';
+  }
+  return STATUS_LABEL[person.status] || person.status;
+}
+
 // extra: { analysis, text } — додаткові колонки, коли вони з'являються.
 export function syncRow(person, extra = {}) {
   if (!config.sheetsUrl || !person?.ig) return Promise.resolve(false);
@@ -75,8 +97,9 @@ export function syncRow(person, extra = {}) {
     ig: person.ig,
     name: person.name || '',
     tg: person.tg_username ? '@' + person.tg_username : '',
-    status: STATUS_LABEL[person.status] || person.status,
+    status: statusLabel(person),
     ...calcColumns(person),
+    ...salesColumns(person),
     ...extra,
   };
   queue = queue.then(() => post(payload)).catch(() => false);

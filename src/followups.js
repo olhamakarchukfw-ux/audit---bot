@@ -86,12 +86,11 @@ export function handleOwnerAnswer(tgId, came) {
   const p = getPerson(tgId);
   if (!p) return null;
   if (came) {
-    updatePerson(tgId, { noshow: NOSHOW.NONE });
-    syncRow(p, { status: 'була на діагностиці' });
+    syncRow(updatePerson(tgId, { noshow: NOSHOW.NONE, met: 1 }));
     return t(KEYS.ownerMarkedCame);
   }
-  if (p.noshow === NOSHOW.NONE) updatePerson(tgId, { noshow: NOSHOW.FLAGGED });
-  syncRow(p, { status: 'не прийшла на діагностику' });
+  if (p.noshow === NOSHOW.NONE) updatePerson(tgId, { noshow: NOSHOW.FLAGGED, met: null });
+  syncRow(getPerson(tgId));
   setTimeout(tick, 1000);
   return t(KEYS.ownerMarkedNoshow);
 }

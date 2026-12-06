@@ -38,6 +38,17 @@ export const KEYS = {
   ownerNoTgNick: 'Ользі — немає ніка в Telegram',
   ownerForwarded: 'Ользі — переслане повідомлення',
   ownerAuditFailed: 'Ользі — аудит не вдався',
+  // Аналітика продажів
+  ownerNewAudit: 'Ользі — нова заявка на аудит',
+  ownerSourceAdButton: 'Ользі — кнопка «Реклама»',
+  ownerSourceOrganicButton: 'Ользі — кнопка «Органіка»',
+  ownerAskOutcome: 'Ользі — питання, що вирішила людина',
+  ownerProducts: 'Ользі — пакети після діагностики',
+  ownerRefusedButton: 'Ользі — кнопка «Відмовилась»',
+  ownerMarkedBought: 'Ользі — позначено покупку',
+  ownerAskObjection: 'Ользі — питання про заперечення',
+  ownerObjectionSaved: 'Ользі — заперечення збережено',
+  ownerObjectionTextOnly: 'Ользі — заперечення лише текстом',
   // Калькулятор «Де твій акаунт губить клієнтів»
   calcOffer: 'Калькулятор — пропозиція',
   calcYesButton: 'Калькулятор — кнопка «Так, порахуймо»',
