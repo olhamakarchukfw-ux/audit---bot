@@ -39,6 +39,7 @@ export const config = {
   channelAfterReminderHours: num('CHANNEL_AFTER_REMINDER_HOURS', 48),
   channelAfterDiagHours: num('CHANNEL_AFTER_DIAG_HOURS', 72),
   askOwnerAfterHours: num('ASK_OWNER_AFTER_HOURS', 168), // через тиждень питаємо Ольгу, чи людина прийшла
+  buyReaskDays: num('BUY_REASK_DAYS', 3), // після «Думає» через стільки днів знову питаємо Ольгу, чи купила
 
   // Калькулятор «Де твій акаунт губить клієнтів»
   calcThresholdA: num('CALC_THRESHOLD_A', 0.03),  // норма: зі 100, хто бачить, у профіль заходять 3

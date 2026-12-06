@@ -8,11 +8,13 @@ const SHEET_NAME = 'Аудити';
 const HEADERS = [
   'Дата і час', 'Instagram', "Ім'я Telegram", 'Нік Telegram', 'Статус', 'Аналіз для Ольги', 'Текст аудиту',
   'R', 'V', 'F', 'C', 'Дірка', 'Калькулятор',
+  'Купила', 'Сума €', 'Дата покупки', 'Звідки',
 ];
 // Яке поле з бота в яку колонку (номер колонки, починаючи з 1)
 const COLUMNS = {
   date: 1, ig: 2, name: 3, tg: 4, status: 5, analysis: 6, text: 7,
   r: 8, v: 9, f: 10, c: 11, hole: 12, calc: 13,
+  bought: 14, sum: 15, buy_date: 16, source: 17, // N, O, P, Q
 };
 
 function doPost(e) {
@@ -41,7 +43,8 @@ function doPost(e) {
       row = lastRow + 1;
       sheet.getRange(row, COLUMNS.date).setValue(data.date || new Date());
     }
-    for (const key of ['ig', 'name', 'tg', 'status', 'analysis', 'text', 'r', 'v', 'f', 'c', 'hole', 'calc']) {
+    for (const key of Object.keys(COLUMNS)) {
+      if (key === 'date') continue;
       if (data[key] !== undefined && data[key] !== null) {
         if (typeof data[key] === 'number') {
           sheet.getRange(row, COLUMNS[key]).setValue(data[key]);

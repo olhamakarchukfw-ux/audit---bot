@@ -36,6 +36,26 @@ export const shareContactKeyboard = () => ({
   one_time_keyboard: true,
 });
 
+// Кнопки Ользі «Звідки прийшла?» під заявкою на діагностику
+export const sourceKeyboardRow = (tgId) => [
+  { text: t(KEYS.ownerSourceAdsButton), callback_data: `src:ads:${tgId}` },
+  { text: t(KEYS.ownerSourceOrganicButton), callback_data: `src:organic:${tgId}` },
+  { text: t(KEYS.ownerSourceWarmButton), callback_data: `src:warm:${tgId}` },
+];
+
+// Кнопки Ользі «Чи купила?» після діагностики
+export const buyKeyboard = (tgId) => ({
+  inline_keyboard: [
+    [{ text: t(KEYS.ownerBuySelfButton), callback_data: `buy:self:${tgId}` }],
+    [{ text: t(KEYS.ownerBuyMentorButton), callback_data: `buy:mentor:${tgId}` }],
+    [{ text: t(KEYS.ownerBuyTurnkeyButton), callback_data: `buy:turnkey:${tgId}` }],
+    [
+      { text: t(KEYS.ownerBuyNoButton), callback_data: `buy:no:${tgId}` },
+      { text: t(KEYS.ownerBuyThinkingButton), callback_data: `buy:thinking:${tgId}` },
+    ],
+  ],
+});
+
 // Надсилає з жирним шрифтом (**так**); якщо Telegram не прийняв розмітку — той самий текст без неї.
 export async function sendFormatted(chatId, text, extra = {}) {
   try {
@@ -74,7 +94,7 @@ export function nameLink(person) {
 // і запам'ятовує, від якої людини воно, щоб її Reply дійшов цій людині.
 export async function notifyOwner(person, title, vars = {}, extra = {}, appendTitle = null) {
   let text = tHtml(title, personVars(person, vars), { name: nameLink(person) });
-  if (appendTitle) text += '\n\n' + tHtml(appendTitle, personVars(person, vars));
+  for (const title of [appendTitle].flat().filter(Boolean)) text += '\n\n' + tHtml(title, personVars(person, vars));
   return sendToOwner(person, text, { parse_mode: 'HTML', ...extra });
 }
 

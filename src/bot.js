@@ -9,9 +9,9 @@ import {
 import { normalizeIg } from './nick.js';
 import { syncRow } from './sheets.js';
 import { startAudit } from './audit.js';
-import { handleOwnerAnswer } from './followups.js';
+import { handleOwnerAnswer, handleBuyAnswer, handleSourceAnswer, askBought } from './followups.js';
 import { onCalcYes, onCalcNo, onCalcDone, onCalcScreen, onCalcText, tick as calcTick } from './calculator.js';
-import { setApi, notifyOwner, doneKeyboard, shareContactKeyboard } from './notify.js';
+import { setApi, notifyOwner, doneKeyboard, shareContactKeyboard, sourceKeyboardRow } from './notify.js';
 
 export const bot = new Bot(config.botToken);
 setApi(bot.api);
@@ -126,19 +126,17 @@ bot.callbackQuery('diag', async (ctx) => {
       ...(rebooking ? { noshow: NOSHOW.REBOOKED } : { diag_at: Date.now() }),
     });
     syncRow(updated);
-    const extra = hasNick
-      ? {
-          reply_markup: {
-            inline_keyboard: [[{ text: t(KEYS.ownerChatButton), url: `https://t.me/${updated.tg_username}` }]],
-          },
-        }
-      : {};
+    // Кнопка чату (якщо є нік) і, якщо ще не відомо, кнопки «Звідки прийшла?»
+    const askSource = !updated.source;
+    const rows = [];
+    if (hasNick) rows.push([{ text: t(KEYS.ownerChatButton), url: `https://t.me/${updated.tg_username}` }]);
+    if (askSource) rows.push(sourceKeyboardRow(updated.tg_id));
     await notifyOwner(
       updated,
       rebooking ? KEYS.ownerRebooking : KEYS.ownerDiagnostics,
       {},
-      extra,
-      hasNick ? null : KEYS.ownerNoTgNick,
+      rows.length ? { reply_markup: { inline_keyboard: rows } } : {},
+      [hasNick ? null : KEYS.ownerNoTgNick, askSource ? KEYS.ownerAskSource : null],
     );
   }
   // Без ніка в Telegram просимо поділитися номером (кнопка внизу екрана).
@@ -153,12 +151,48 @@ bot.callbackQuery(/^(came|noshow):(\d+)$/, async (ctx) => {
   const note = handleOwnerAnswer(Number(tgId), answer === 'came');
   await ctx.answerCallbackQuery({ text: note || 'Людину не знайдено' });
   if (!note) return;
-  // Прибираємо кнопки і дописуємо відповідь під питанням.
-  const original = ctx.callbackQuery.message;
-  await ctx
-    .editMessageText(`${original.text}\n\n${note}`, { entities: original.entities, link_preview_options: { is_disabled: true } })
-    .catch(() => ctx.editMessageReplyMarkup({ reply_markup: { inline_keyboard: [] } }).catch(() => {}));
+  await appendNote(ctx, note);
+  // Була на діагностиці → одразу питаємо, чи купила.
+  if (answer === 'came') {
+    const person = getPerson(Number(tgId));
+    if (person) await askBought(person);
+  }
 });
+
+// Ольга відповідає «Чи купила?»: Без мене / Наставництво / Під ключ / Ні / Думає
+bot.callbackQuery(/^buy:(\w+):(\d+)$/, async (ctx) => {
+  if (!isOwner(ctx)) return ctx.answerCallbackQuery();
+  const [, key, tgId] = ctx.match;
+  const note = handleBuyAnswer(Number(tgId), key);
+  await ctx.answerCallbackQuery({ text: note || 'Людину не знайдено' });
+  if (note) await appendNote(ctx, note);
+});
+
+// Ольга відповідає «Звідки прийшла?» під заявкою на діагностику: Реклама / Органіка / Теплі
+bot.callbackQuery(/^src:(\w+):(\d+)$/, async (ctx) => {
+  if (!isOwner(ctx)) return ctx.answerCallbackQuery();
+  const [, key, tgId] = ctx.match;
+  const note = handleSourceAnswer(Number(tgId), key);
+  await ctx.answerCallbackQuery({ text: note || 'Людину не знайдено' });
+  if (note) await appendNote(ctx, note);
+});
+
+// Дописує відповідь Ольги під повідомленням і прибирає кнопки-питання.
+// Кнопки-посилання (наприклад, «Написати в Telegram») залишаються.
+async function appendNote(ctx, note) {
+  const original = ctx.callbackQuery.message;
+  const rows = (original.reply_markup?.inline_keyboard || [])
+    .map((row) => row.filter((b) => b.url))
+    .filter((row) => row.length);
+  const reply_markup = { inline_keyboard: rows };
+  await ctx
+    .editMessageText(`${original.text}\n\n${note}`, {
+      entities: original.entities,
+      link_preview_options: { is_disabled: true },
+      reply_markup,
+    })
+    .catch(() => ctx.editMessageReplyMarkup({ reply_markup }).catch(() => {}));
+}
 
 // ---------- Повідомлення ----------
 

@@ -66,7 +66,7 @@ function calcColumns(person) {
   return out;
 }
 
-// extra: { analysis, text } — додаткові колонки, коли вони з'являються.
+// extra: { analysis, text, bought, sum, buy_date, source } — додаткові колонки, коли вони з'являються.
 export function syncRow(person, extra = {}) {
   if (!config.sheetsUrl || !person?.ig) return Promise.resolve(false);
   const payload = {

@@ -5,19 +5,21 @@
 //    а через ASK_OWNER_AFTER_HOURS (тиждень) бот питає Ольгу, чи людина прийшла.
 //    «Не прийшла» → людині одне нагадування, що можливість ще діє, з кнопкою «Діагностика».
 //    Після цього бот людині більше не пише (повторна заявка лише сповіщає Ольгу).
+//    «Була» → бот одразу питає Ольгу «Чи купила?»; «Думає» → питає ще раз через BUY_REASK_DAYS днів.
 // Людям нічого не надсилається в тихі години (QUIET_FROM–QUIET_TO).
 import { GrammyError } from 'grammy';
 import { config } from './config.js';
 import {
-  NOSHOW, getPerson, updatePerson,
-  dueReminders, dueNoshowReminders, dueChannelInvites, dueOwnerQuestions,
+  NOSHOW, SOURCE, BUY, getPerson, updatePerson,
+  dueReminders, dueNoshowReminders, dueChannelInvites, dueOwnerQuestions, dueBuyQuestions,
 } from './db.js';
 import { isQuiet } from './schedule.js';
 import { formatKyiv, syncRow } from './sheets.js';
 import { t, KEYS } from './texts.js';
-import { getApi, diagnosticsKeyboard, notifyOwner } from './notify.js';
+import { getApi, diagnosticsKeyboard, notifyOwner, buyKeyboard } from './notify.js';
 
 const HOUR = 60 * 60_000;
+const DAY = 24 * HOUR;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 function addLog(person, what) {
@@ -62,6 +64,13 @@ async function processDue() {
     }
   }
 
+  for (const p of dueBuyQuestions()) {
+    // Спочатку зсуваємо час, щоб при збої не питати кожні 5 хвилин.
+    updatePerson(p.tg_id, { buy_ask_at: Date.now() + config.buyReaskDays * DAY });
+    const msg = await askBought(p, true);
+    if (msg) console.log(`Знову запитала Ольгу, чи @${p.ig} купила`);
+  }
+
   for (const p of dueReminders(config.remindAfterHours * HOUR)) {
     await sendToPerson(p, t(KEYS.reminderNoDiag), { reply_markup: diagnosticsKeyboard() },
       { reminder_at: Date.now() }, 'нагадування про діагностику');
@@ -94,6 +103,48 @@ export function handleOwnerAnswer(tgId, came) {
   syncRow(p, { status: 'не прийшла на діагностику' });
   setTimeout(tick, 1000);
   return t(KEYS.ownerMarkedNoshow);
+}
+
+// Питання Ользі «Чи купила?» з кнопками пакетів.
+export function askBought(person, again = false) {
+  return notifyOwner(
+    person,
+    again ? KEYS.ownerAskBoughtAgain : KEYS.ownerAskBought,
+    {},
+    { reply_markup: buyKeyboard(person.tg_id) },
+  );
+}
+
+// Ольга натиснула кнопку «Чи купила?». Повертає текст для оновлення її повідомлення.
+export function handleBuyAnswer(tgId, key) {
+  const p = getPerson(tgId);
+  const buy = BUY[key];
+  if (!p || !buy) return null;
+  const thinking = key === 'thinking';
+  const updated = updatePerson(tgId, {
+    bought: key,
+    bought_at: Date.now(),
+    buy_ask_at: thinking ? Date.now() + config.buyReaskDays * DAY : null,
+  });
+  syncRow(updated, {
+    status: null, // статус не чіпаємо: у таблиці лишається «була на діагностиці»
+    bought: buy.label,
+    sum: buy.sum ?? '', // порожньо, якщо не купила (стирає стару суму, якщо була)
+    buy_date: formatKyiv(Date.now()).split(' ')[0],
+  });
+  if (thinking) return t(KEYS.ownerMarkedThinking, { days: config.buyReaskDays });
+  if (key === 'no') return t(KEYS.ownerMarkedNotBought);
+  return t(KEYS.ownerMarkedBought, { answer: buy.label });
+}
+
+// Ольга натиснула «Звідки прийшла?». Повертає текст для оновлення її повідомлення.
+export function handleSourceAnswer(tgId, key) {
+  const p = getPerson(tgId);
+  const label = SOURCE[key];
+  if (!p || !label) return null;
+  const updated = updatePerson(tgId, { source: key });
+  syncRow(updated, { status: null, source: label }); // статус у таблиці не чіпаємо
+  return t(KEYS.ownerMarkedSource, { answer: label });
 }
 
 let running = false;

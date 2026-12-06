@@ -72,6 +72,11 @@ ensureColumn('people', 'calc_missing', 'TEXT');              // JSON-масив 
 ensureColumn('people', 'calc_asks', 'INTEGER NOT NULL DEFAULT 0');   // скільки разів бот перепитував
 ensureColumn('people', 'calc_errors', 'INTEGER NOT NULL DEFAULT 0'); // збої зчитування підряд
 ensureColumn('people', 'calc_hole', 'TEXT');                 // А / Б / В / немає
+// Звідки прийшла людина і чи купила після діагностики (6.12.2026)
+ensureColumn('people', 'source', 'TEXT');                    // див. SOURCE
+ensureColumn('people', 'bought', 'TEXT');                    // див. BUY
+ensureColumn('people', 'bought_at', 'INTEGER');              // коли Ольга відповіла, чи купила
+ensureColumn('people', 'buy_ask_at', 'INTEGER');             // коли знову спитати «Чи купила?» (після «Думає»)
 
 // Ті, хто натиснув «Діагностика» до появи дотисків: беремо час останнього оновлення.
 db.exec("UPDATE people SET diag_at = updated_at WHERE status = 'diagnostics' AND diag_at IS NULL");
@@ -107,6 +112,22 @@ export const CALC_LABEL = {
   [CALC.FAILED]: 'не пораховано',
   [CALC.DECLINED]: 'не зараз',
   [CALC.NO_ANSWER]: 'без відповіді',
+};
+
+// Звідки прийшла людина (колонка «Звідки»)
+export const SOURCE = {
+  ads: 'реклама',
+  organic: 'органіка',
+  warm: 'теплі',
+};
+
+// Відповідь на «Чи купила?»: що пишеться в колонку «Купила» і суму в «Сума €»
+export const BUY = {
+  self: { label: 'Без мене', sum: 400 },
+  mentor: { label: 'Наставництво', sum: 600 },
+  turnkey: { label: 'Під ключ', sum: 1500 },
+  no: { label: 'ні', sum: null },
+  thinking: { label: 'думає', sum: null },
 };
 
 export const STATUS_LABEL = {
@@ -170,6 +191,7 @@ const UPDATABLE = new Set([
   'diag_at', 'reminder_at', 'channel_at', 'noshow', 'followups', 'asked_at',
   'invite', 'invite_at', 'bio_link', 'calc_status', 'calc_deadline', 'calc_screens', 'calc_process_at',
   'calc_values', 'calc_missing', 'calc_asks', 'calc_errors', 'calc_hole',
+  'source', 'bought', 'bought_at', 'buy_ask_at',
 ]);
 
 // ---------- Дотиски ----------
@@ -231,6 +253,13 @@ export function dueOwnerQuestions(askMs) {
   return db
     .prepare('SELECT * FROM people WHERE status = ? AND asked_at IS NULL AND diag_at IS NOT NULL AND diag_at <= ?')
     .all(STATUS.DIAGNOSTICS, Date.now() - askMs);
+}
+
+// Ольга відповіла «Думає», і настав час спитати ще раз, чи людина купила
+export function dueBuyQuestions() {
+  return db
+    .prepare('SELECT * FROM people WHERE bought = ? AND buy_ask_at IS NOT NULL AND buy_ask_at <= ?')
+    .all('thinking', Date.now());
 }
 
 // Остання людина з цим ніком Instagram (для команди /retry)
