@@ -2,11 +2,13 @@
 //
 // Після аудиту бот пропонує порахувати шлях клієнта за скрінами статистики.
 // Claude тільки зчитує цифри зі скрінів; рахує і обирає дірку цей код.
-// Запрошення на діагностику людина отримує в будь-якому разі:
-//   «Не зараз» → одразу запрошення з аудиту;
-//   мовчить CALC_WAIT_MINUTES (2 год) → запрошення з аудиту (у тихі години — зранку);
-//   пораховано → результат і запрошення після калькулятора;
-//   не вдалося порахувати → «розберемо на діагностиці» і запрошення з аудиту.
+// Пропозицію «СИСТЕМИ» (src/systema.js) людина отримує в будь-якому разі (з 16.12.2026 — замість
+// запрошення на діагностику; на діагностику бот кличе пізніше тих, хто не приєднався до «СИСТЕМИ»):
+//   «Не зараз» → одразу пропозиція;
+//   мовчить CALC_WAIT_MINUTES (6 год) → пропозиція (у тихі години — зранку);
+//   пораховано → результат і пропозиція;
+//   не вдалося порахувати → «Не вийшло порахувати точно» і пропозиція.
+// Поле offer_at — коли надіслано пропозицію (до 16.12.2026 тут було invite_at — запрошення на діагностику).
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { GrammyError, InputFile, InputMediaBuilder } from 'grammy';
@@ -18,9 +20,8 @@ import { readStatsScreens } from './claude.js';
 import { shiftOutOfQuiet } from './schedule.js';
 import { syncRow } from './sheets.js';
 import { t, KEYS } from './texts.js';
-import {
-  getApi, sendFormatted, telegramImage, diagnosticsKeyboard, calcOfferKeyboard, calcDoneKeyboard,
-} from './notify.js';
+import { getApi, telegramImage, calcOfferKeyboard, calcDoneKeyboard } from './notify.js';
+import { sendSystemaOffer, offerKeyboard } from './systema.js';
 
 const MIN = 60_000;
 const AUTO_PROCESS_MS = 60_000; // якщо «Готово» не натиснуто — зчитуємо через 60 с після останнього скріна
@@ -148,11 +149,8 @@ export async function offerCalculator(person) {
   updatePerson(person.tg_id, { calc_status: CALC.OFFERED, calc_deadline: newDeadline() });
 }
 
-// Запрошення з аудиту (===ЗАПРОШЕННЯ===) з кнопкою «Діагностика».
-// Якщо Claude його не написав — запрошення після калькулятора.
-async function sendStoredInvite(person) {
-  await sendFormatted(person.tg_id, person.invite || t(KEYS.calcInvite), { reply_markup: diagnosticsKeyboard() });
-}
+// Наступний крок після калькулятора — пропозиція «СИСТЕМИ».
+const sendNextStep = (person) => sendSystemaOffer(person);
 
 // Помилки Telegram, після яких повтор не допоможе (людина заблокувала бота).
 const isFinal = (e) => e instanceof GrammyError && (e.error_code === 403 || e.error_code === 400);
@@ -163,7 +161,7 @@ async function finishWithResult(person, values) {
     await getApi().sendMessage(person.tg_id, text);
     await sleep(1500);
   }
-  await getApi().sendMessage(person.tg_id, t(KEYS.calcInvite), { reply_markup: diagnosticsKeyboard() });
+  await sendNextStep(person);
   const updated = updatePerson(person.tg_id, {
     calc_status: CALC.DONE,
     calc_values: JSON.stringify(values),
@@ -171,20 +169,20 @@ async function finishWithResult(person, values) {
     calc_missing: null,
     calc_screens: '[]',
     calc_process_at: null,
-    invite_at: Date.now(),
+    offer_at: Date.now(),
   });
   console.log(`Калькулятор @${person.ig}: R=${values.R} V=${values.V} F=${values.F} C=${values.C ?? '—'} → дірка ${hole}`);
   syncRow(updated);
 }
 
 async function finishFailed(person, values) {
-  // Запрошення вже надсилали (людина повернулась пізніше) — кнопку ставимо під цим повідомленням, без повтору.
-  if (person.invite_at) {
-    await getApi().sendMessage(person.tg_id, t(KEYS.calcFailed), { reply_markup: diagnosticsKeyboard() });
+  // Пропозицію вже надсилали (людина повернулась пізніше) — кнопку «Хочу» ставимо під цим повідомленням, без повтору.
+  if (person.offer_at) {
+    await getApi().sendMessage(person.tg_id, t(KEYS.calcFailed), { reply_markup: offerKeyboard() });
   } else {
     await getApi().sendMessage(person.tg_id, t(KEYS.calcFailed));
     await sleep(1500);
-    await sendStoredInvite(person);
+    await sendNextStep(person);
   }
   const updated = updatePerson(person.tg_id, {
     calc_status: CALC.FAILED,
@@ -192,7 +190,7 @@ async function finishFailed(person, values) {
     calc_missing: null,
     calc_screens: '[]',
     calc_process_at: null,
-    invite_at: Date.now(),
+    offer_at: Date.now(),
   });
   console.log(`Калькулятор @${person.ig}: не вдалося порахувати`);
   syncRow(updated);
@@ -211,7 +209,7 @@ async function evaluate(person, values) {
     calc_values: JSON.stringify(values),
     calc_missing: JSON.stringify(missing),
     calc_asks: person.calc_asks + 1,
-    ...(person.invite_at ? {} : { calc_deadline: newDeadline() }),
+    ...(person.offer_at ? {} : { calc_deadline: newDeadline() }),
   });
 }
 
@@ -254,7 +252,7 @@ export async function onCalcYes(ctx) {
     calc_asks: 0,
     calc_errors: 0,
     calc_process_at: null,
-    ...(person.invite_at ? {} : { calc_deadline: newDeadline() }),
+    ...(person.offer_at ? {} : { calc_deadline: newDeadline() }),
   });
   syncRow(updated);
 
@@ -270,10 +268,10 @@ export async function onCalcNo(ctx) {
   await removeKeyboard(ctx);
   await ctx.reply(t(KEYS.calcNotNow));
   await sleep(1000);
-  if (!person.invite_at) await sendStoredInvite(person);
+  if (!person.offer_at) await sendNextStep(person);
   const updated = updatePerson(person.tg_id, {
     calc_status: CALC.DECLINED,
-    invite_at: person.invite_at || Date.now(),
+    offer_at: person.offer_at || Date.now(),
   });
   syncRow(updated);
 }
@@ -360,7 +358,7 @@ async function processScreens(person) {
       updatePerson(tg, {
         calc_missing: null,
         calc_asks: fresh.calc_asks + 1,
-        ...(fresh.invite_at ? {} : { calc_deadline: newDeadline() }),
+        ...(fresh.offer_at ? {} : { calc_deadline: newDeadline() }),
       });
       return;
     }
@@ -372,7 +370,7 @@ async function processScreens(person) {
   } catch (e) {
     if (isFinal(e)) {
       console.error(`Калькулятор @${person.ig}: людина недоступна:`, e.description);
-      updatePerson(tg, { calc_status: CALC.FAILED, invite_at: person.invite_at || Date.now() });
+      updatePerson(tg, { calc_status: CALC.FAILED, offer_at: person.offer_at || Date.now() });
       return;
     }
     const errors = (getPerson(tg)?.calc_errors || 0) + 1;
@@ -394,7 +392,7 @@ async function sendDeadlineInvite(person) {
   const gotSomething = person.calc_asks > 0 || Boolean(person.calc_values);
   const calcStatus = person.calc_status === CALC.AWAITING && gotSomething ? CALC.FAILED : CALC.NO_ANSWER;
   try {
-    await sendStoredInvite(person);
+    await sendNextStep(person);
   } catch (e) {
     if (!isFinal(e)) {
       console.error(`Калькулятор @${person.ig}: збій надсилання запрошення, повтор за 5 хв:`, e.message);
@@ -404,8 +402,8 @@ async function sendDeadlineInvite(person) {
     console.error(`Калькулятор @${person.ig}: запрошення не доставлено:`, e.description);
   }
   // Якщо людина надішле скрін пізніше, бот однаково порахує (onCalcScreen почне з початку).
-  const updated = updatePerson(tg, { invite_at: Date.now(), calc_status: calcStatus, calc_missing: null });
-  console.log(`Калькулятор @${person.ig}: відповіді немає, надіслано запрошення`);
+  const updated = updatePerson(tg, { offer_at: Date.now(), calc_status: calcStatus, calc_missing: null });
+  console.log(`Калькулятор @${person.ig}: відповіді немає, надіслано пропозицію «СИСТЕМИ»`);
   syncRow(updated);
 }
 

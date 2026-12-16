@@ -1,5 +1,8 @@
 // Дотиски після аудиту:
-// 1) не натиснули «Діагностика» → нагадування через REMIND_AFTER_HOURS після аудиту,
+// 0) з 16.12.2026 після аудиту бот продає «СИСТЕМУ» (src/systema.js): тут таймерні кроки —
+//    «Вдалося приєднатися?» через SYSTEMA_CHECK_AFTER_MINUTES після «Хочу», запрошення на діагностику через
+//    SYSTEMA_DIAG_AFTER_MINUTES, якщо «Хочу» не натиснули або не відповіли; ще через CHANNEL_AFTER_REMINDER_HOURS — канал;
+// 1) стара схема (аудит отримали до 16.12.2026): не натиснули «Діагностика» → нагадування через REMIND_AFTER_HOURS,
 //    ще через CHANNEL_AFTER_REMINDER_HOURS — запрошення в канал;
 // 2) натиснули «Діагностика» → через CHANNEL_AFTER_DIAG_HOURS запрошення в канал (незалежно від зустрічі),
 //    а через ASK_OWNER_AFTER_HOURS (тиждень) бот питає Ольгу, чи людина прийшла.
@@ -11,7 +14,9 @@ import { config } from './config.js';
 import {
   NOSHOW, getPerson, updatePerson,
   dueReminders, dueNoshowReminders, dueChannelInvites, dueOwnerQuestions,
+  dueSystemaChecks, dueSystemaDiagInvites,
 } from './db.js';
+import { sendCheck, sendDiagInvite } from './systema.js';
 import { isQuiet } from './schedule.js';
 import { formatKyiv, syncRow } from './sheets.js';
 import { t, KEYS } from './texts.js';
@@ -39,6 +44,21 @@ async function sendToPerson(person, text, extra, fields, what) {
   await sleep(500);
 }
 
+// Крок «СИСТЕМИ» з таймера: як sendToPerson, але надсилання робить systema.js.
+async function sendStep(person, send, fields, what) {
+  try {
+    await send();
+  } catch (e) {
+    if (!(e instanceof GrammyError && (e.error_code === 403 || e.error_code === 400))) throw e;
+    console.warn(`Дотиск для @${person.ig} не доставлено:`, e.description);
+    what += ' (не доставлено)';
+  }
+  const updated = updatePerson(person.tg_id, { ...fields, followups: addLog(getPerson(person.tg_id), what) });
+  syncRow(updated);
+  console.log(`Дотиск для @${person.ig}: ${what}`);
+  await sleep(500);
+}
+
 const channelKeyboard = () => ({
   inline_keyboard: [[{ text: t(KEYS.channelButton), url: config.channelUrl }]],
 });
@@ -60,6 +80,14 @@ async function processDue() {
       updatePerson(p.tg_id, { asked_at: Date.now() });
       console.log(`Запитала Ольгу, чи @${p.ig} прийшла на діагностику`);
     }
+  }
+
+  for (const p of dueSystemaChecks(config.systemaCheckAfterMinutes * 60_000)) {
+    await sendStep(p, () => sendCheck(p), { check_at: Date.now() }, 'питання «Вдалося приєднатися до СИСТЕМИ?»');
+  }
+
+  for (const p of dueSystemaDiagInvites(config.systemaDiagAfterMinutes * 60_000)) {
+    await sendStep(p, () => sendDiagInvite(p), { invite_at: Date.now() }, 'запрошення на діагностику (після СИСТЕМИ)');
   }
 
   for (const p of dueReminders(config.remindAfterHours * HOUR)) {

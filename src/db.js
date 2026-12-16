@@ -73,6 +73,11 @@ ensureColumn('people', 'calc_asks', 'INTEGER NOT NULL DEFAULT 0');   // скіл
 ensureColumn('people', 'calc_errors', 'INTEGER NOT NULL DEFAULT 0'); // збої зчитування підряд
 ensureColumn('people', 'calc_hole', 'TEXT');                 // А / Б / В / немає
 // Аналітика продажів (6.12.2026)
+// Продаж «СИСТЕМИ» після аудиту (16.12.2026, src/systema.js)
+ensureColumn('people', 'offer_at', 'INTEGER');               // коли надіслано пропозицію «СИСТЕМИ»
+ensureColumn('people', 'want_at', 'INTEGER');                // коли натиснули «Хочу 🔥» (отримали посилання на оплату)
+ensureColumn('people', 'check_at', 'INTEGER');               // коли бот спитав «Вдалося приєднатися?»
+ensureColumn('people', 'in_system', 'INTEGER');              // 1 — людина відповіла «Так, я вже там»
 ensureColumn('people', 'met', 'INTEGER');                    // 1 — Ольга відмітила «Була» на діагностиці
 ensureColumn('people', 'source', 'TEXT');                    // звідки прийшла: реклама / органіка (відмічає Ольга)
 ensureColumn('people', 'src_msg', 'INTEGER');                // повідомлення Ользі з питанням про джерело (щоб не питати двічі)
@@ -178,7 +183,7 @@ const UPDATABLE = new Set([
   'diag_at', 'reminder_at', 'channel_at', 'noshow', 'followups', 'asked_at',
   'invite', 'invite_at', 'bio_link', 'calc_status', 'calc_deadline', 'calc_screens', 'calc_process_at',
   'calc_values', 'calc_missing', 'calc_asks', 'calc_errors', 'calc_hole',
-  'met', 'source', 'src_msg', 'outcome', 'amount', 'objection', 'objection_msg',
+  'offer_at', 'want_at', 'check_at', 'in_system', 'met', 'source', 'src_msg', 'outcome', 'amount', 'objection', 'objection_msg',
 ]);
 
 // ---------- Дотиски ----------
@@ -189,11 +194,33 @@ const UPDATABLE = new Set([
 export function dueReminders(remindMs) {
   return db
     .prepare(
-      `SELECT * FROM people WHERE status = ? AND reminder_at IS NULL
+      `SELECT * FROM people WHERE status = ? AND reminder_at IS NULL AND offer_at IS NULL
          AND (calc_status IS NULL OR invite_at IS NOT NULL)
          AND COALESCE(invite_at, sent_at) <= ?`,
     )
     .all(STATUS.SENT, Date.now() - remindMs);
+}
+
+// «СИСТЕМА»: натиснули «Хочу» checkMs тому — час спитати, чи вдалося приєднатися.
+export function dueSystemaChecks(checkMs) {
+  return db
+    .prepare(
+      `SELECT * FROM people WHERE status = ? AND want_at IS NOT NULL AND want_at <= ?
+         AND check_at IS NULL AND in_system IS NULL AND invite_at IS NULL`,
+    )
+    .all(STATUS.SENT, Date.now() - checkMs);
+}
+
+// «СИСТЕМА» не склалася → запрошення на діагностику: не натиснули «Хочу» за diagMs після пропозиції
+// або не відповіли на «Вдалося приєднатися?» за diagMs.
+export function dueSystemaDiagInvites(diagMs) {
+  const edge = Date.now() - diagMs;
+  return db
+    .prepare(
+      `SELECT * FROM people WHERE status = ? AND offer_at IS NOT NULL AND invite_at IS NULL AND in_system IS NULL
+         AND ((want_at IS NULL AND offer_at <= ?) OR (check_at IS NOT NULL AND check_at <= ?))`,
+    )
+    .all(STATUS.SENT, edge, edge);
 }
 
 // Калькулятор: час зчитати отримані скріни
@@ -210,7 +237,7 @@ export function nextCalcDeadlineDue() {
   return (
     db
       .prepare(
-        `SELECT * FROM people WHERE calc_status IN (?, ?) AND invite_at IS NULL
+        `SELECT * FROM people WHERE calc_status IN (?, ?) AND offer_at IS NULL AND invite_at IS NULL
            AND calc_process_at IS NULL AND calc_deadline <= ? ORDER BY calc_deadline LIMIT 1`,
       )
       .get(CALC.OFFERED, CALC.AWAITING, now()) ?? null
@@ -229,10 +256,15 @@ export function dueChannelInvites(afterReminderMs, afterDiagMs) {
     .prepare(
       `SELECT * FROM people WHERE channel_at IS NULL AND (
          (status = ? AND reminder_at IS NOT NULL AND reminder_at <= ?) OR
+         (status = ? AND offer_at IS NOT NULL AND invite_at IS NOT NULL AND invite_at <= ?) OR
          (status = ? AND diag_at IS NOT NULL AND diag_at <= ?)
        )`,
     )
-    .all(STATUS.SENT, nowMs - afterReminderMs, STATUS.DIAGNOSTICS, nowMs - afterDiagMs);
+    .all(
+      STATUS.SENT, nowMs - afterReminderMs,   // стара схема: після нагадування про діагностику
+      STATUS.SENT, nowMs - afterReminderMs,   // схема «СИСТЕМИ»: після запрошення на діагностику
+      STATUS.DIAGNOSTICS, nowMs - afterDiagMs,
+    );
 }
 
 // Натиснули «Діагностика» askMs тому, а Ольгу ще не питали, чи людина прийшла

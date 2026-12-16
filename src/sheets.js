@@ -88,6 +88,15 @@ function statusLabel(person) {
   return STATUS_LABEL[person.status] || person.status;
 }
 
+// Крок у продажі «СИСТЕМИ» для тих, хто не натиснув «Діагностика».
+function systemaLabel(person) {
+  if (person.status !== STATUS.SENT || !person.offer_at) return null;
+  if (person.in_system) return 'в СИСТЕМІ';
+  if (person.invite_at) return 'запрошено на діагностику';
+  if (person.want_at) return 'хоче в СИСТЕМУ';
+  return 'запропоновано СИСТЕМУ';
+}
+
 // extra: { analysis, text } — додаткові колонки, коли вони з'являються.
 export function syncRow(person, extra = {}) {
   if (!config.sheetsUrl || !person?.ig) return Promise.resolve(false);
@@ -97,7 +106,7 @@ export function syncRow(person, extra = {}) {
     ig: person.ig,
     name: person.name || '',
     tg: person.tg_username ? '@' + person.tg_username : '',
-    status: statusLabel(person),
+    status: systemaLabel(person) || statusLabel(person),
     ...calcColumns(person),
     ...salesColumns(person),
     ...extra,
