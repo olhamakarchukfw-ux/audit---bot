@@ -88,13 +88,13 @@ function statusLabel(person) {
   return STATUS_LABEL[person.status] || person.status;
 }
 
-// Крок у продажі «СИСТЕМИ» для тих, хто не натиснув «Діагностика».
+// Крок «СИСТЕМИ» у подарунок для тих, хто не натиснув «Діагностика».
 function systemaLabel(person) {
   if (person.status !== STATUS.SENT || !person.offer_at) return null;
-  if (person.in_system) return 'в СИСТЕМІ';
   if (person.invite_at) return 'запрошено на діагностику';
-  if (person.want_at) return 'хоче в СИСТЕМУ';
-  return 'запропоновано СИСТЕМУ';
+  if (person.in_system) return 'в СИСТЕМІ';
+  if (person.nudge_at) return 'дожим СИСТЕМА 2';
+  return 'дожим СИСТЕМА 1';
 }
 
 // extra: { analysis, text } — додаткові колонки, коли вони з'являються.

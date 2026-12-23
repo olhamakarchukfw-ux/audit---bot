@@ -2,13 +2,13 @@
 //
 // Після аудиту бот пропонує порахувати шлях клієнта за скрінами статистики.
 // Claude тільки зчитує цифри зі скрінів; рахує і обирає дірку цей код.
-// Пропозицію «СИСТЕМИ» (src/systema.js) людина отримує в будь-якому разі (з 16.12.2026 — замість
-// запрошення на діагностику; на діагностику бот кличе пізніше тих, хто не приєднався до «СИСТЕМИ»):
-//   «Не зараз» → одразу пропозиція;
-//   мовчить CALC_WAIT_MINUTES (6 год) → пропозиція (у тихі години — зранку);
-//   пораховано → результат і пропозиція;
-//   не вдалося порахувати → «Не вийшло порахувати точно» і пропозиція.
-// Поле offer_at — коли надіслано пропозицію (до 16.12.2026 тут було invite_at — запрошення на діагностику).
+// Подарунок «СИСТЕМА» (src/systema.js) людина отримує в будь-якому разі (з 16.12.2026 — замість
+// запрошення на діагностику; на діагностику бот кличе через 7 днів після подарунка):
+//   «Не зараз» → одразу подарунок;
+//   мовчить CALC_WAIT_MINUTES (6 год) → подарунок (у тихі години — зранку);
+//   пораховано → результат і подарунок;
+//   не вдалося порахувати → «Не вийшло порахувати точно» і подарунок.
+// Поле offer_at — коли вперше надіслано подарунок; від нього рахуються наступні кроки, тому воно не змінюється.
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { GrammyError, InputFile, InputMediaBuilder } from 'grammy';
@@ -21,7 +21,7 @@ import { shiftOutOfQuiet } from './schedule.js';
 import { syncRow } from './sheets.js';
 import { t, KEYS } from './texts.js';
 import { getApi, telegramImage, calcOfferKeyboard, calcDoneKeyboard } from './notify.js';
-import { sendSystemaOffer, offerKeyboard } from './systema.js';
+import { sendSystemaOffer, giftKeyboard } from './systema.js';
 
 const MIN = 60_000;
 const AUTO_PROCESS_MS = 60_000; // якщо «Готово» не натиснуто — зчитуємо через 60 с після останнього скріна
@@ -149,7 +149,7 @@ export async function offerCalculator(person) {
   updatePerson(person.tg_id, { calc_status: CALC.OFFERED, calc_deadline: newDeadline() });
 }
 
-// Наступний крок після калькулятора — пропозиція «СИСТЕМИ».
+// Наступний крок після калькулятора — подарунок «СИСТЕМА».
 const sendNextStep = (person) => sendSystemaOffer(person);
 
 // Помилки Telegram, після яких повтор не допоможе (людина заблокувала бота).
@@ -169,16 +169,16 @@ async function finishWithResult(person, values) {
     calc_missing: null,
     calc_screens: '[]',
     calc_process_at: null,
-    offer_at: Date.now(),
+    offer_at: person.offer_at || Date.now(),
   });
   console.log(`Калькулятор @${person.ig}: R=${values.R} V=${values.V} F=${values.F} C=${values.C ?? '—'} → дірка ${hole}`);
   syncRow(updated);
 }
 
 async function finishFailed(person, values) {
-  // Пропозицію вже надсилали (людина повернулась пізніше) — кнопку «Хочу» ставимо під цим повідомленням, без повтору.
+  // Подарунок уже надсилали (людина повернулась пізніше) — кнопку ставимо під цим повідомленням, без повтору.
   if (person.offer_at) {
-    await getApi().sendMessage(person.tg_id, t(KEYS.calcFailed), { reply_markup: offerKeyboard() });
+    await getApi().sendMessage(person.tg_id, t(KEYS.calcFailed), { reply_markup: giftKeyboard() });
   } else {
     await getApi().sendMessage(person.tg_id, t(KEYS.calcFailed));
     await sleep(1500);
@@ -190,7 +190,7 @@ async function finishFailed(person, values) {
     calc_missing: null,
     calc_screens: '[]',
     calc_process_at: null,
-    offer_at: Date.now(),
+    offer_at: person.offer_at || Date.now(),
   });
   console.log(`Калькулятор @${person.ig}: не вдалося порахувати`);
   syncRow(updated);

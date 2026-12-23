@@ -13,7 +13,7 @@ import { handleOwnerAnswer } from './followups.js';
 import { onCalcYes, onCalcNo, onCalcDone, onCalcScreen, onCalcText, tick as calcTick } from './calculator.js';
 import { setApi, notifyOwner, doneKeyboard, shareContactKeyboard } from './notify.js';
 import { askSource, onSource, askOutcome, onOutcome, onObjectionReply } from './sales.js';
-import { onWant, onSystemaYes, onSystemaNo } from './systema.js';
+import { onOldOfferButton, onSystemaYes } from './systema.js';
 
 export const bot = new Bot(config.botToken);
 setApi(bot.api);
@@ -117,10 +117,11 @@ bot.callbackQuery('calc_yes', onCalcYes);
 bot.callbackQuery('calc_no', onCalcNo);
 bot.callbackQuery('calc_done', onCalcDone);
 
-// Продаж «СИСТЕМИ»
-bot.callbackQuery('sys_want', onWant);
+// «СИСТЕМА»
+// Кнопки зі старих повідомлень, коли «СИСТЕМА» продавалася (до 23.12.2026)
+bot.callbackQuery('sys_want', onOldOfferButton);
+bot.callbackQuery('sys_no', onOldOfferButton);
 bot.callbackQuery('sys_yes', onSystemaYes);
-bot.callbackQuery('sys_no', onSystemaNo);
 
 bot.callbackQuery('diag', async (ctx) => {
   await ctx.answerCallbackQuery();

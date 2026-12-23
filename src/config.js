@@ -37,8 +37,10 @@ export const config = {
   channelUrl: env.CHANNEL_URL?.trim() || 'https://t.me/blognamilion',
   remindAfterHours: num('REMIND_AFTER_HOURS', 24), // лише для тих, хто отримав аудит до 16.12.2026
   // Продаж «СИСТЕМИ» (у хвилинах, щоб для тесту ставити 1–2)
-  systemaCheckAfterMinutes: num('SYSTEMA_CHECK_AFTER_MINUTES', 180), // після «Хочу» → «Вдалося приєднатися?»
-  systemaDiagAfterMinutes: num('SYSTEMA_DIAG_AFTER_MINUTES', 1440),  // немає «Хочу» / відповіді → діагностика
+  // «СИСТЕМА» у подарунок: скільки хвилин після подарунка чекати до кожного кроку
+  systemaNudgeAfterMinutes: num('SYSTEMA_NUDGE_AFTER_MINUTES', 1440),     // нагадування про подарунок (доба)
+  systemaChannelAfterMinutes: num('SYSTEMA_CHANNEL_AFTER_MINUTES', 4320), // запрошення в канал (3 дні)
+  systemaInviteAfterMinutes: num('SYSTEMA_INVITE_AFTER_MINUTES', 10080),  // запрошення на діагностику (7 днів)
   channelAfterReminderHours: num('CHANNEL_AFTER_REMINDER_HOURS', 48),
   channelAfterDiagHours: num('CHANNEL_AFTER_DIAG_HOURS', 72),
   askOwnerAfterHours: num('ASK_OWNER_AFTER_HOURS', 168), // через тиждень питаємо Ольгу, чи людина прийшла
