@@ -8,9 +8,10 @@ import { computeSendAt } from './schedule.js';
 import { syncRow, formatKyiv } from './sheets.js';
 import { t, KEYS } from './texts.js';
 import {
-  getApi, notifyAuditFailed, doneKeyboard, diagnosticsKeyboard, sendFormatted, telegramImage,
+  getApi, notifyAuditFailed, doneKeyboard, sendFormatted, telegramImage,
 } from './notify.js';
 import { offerCalculator } from './calculator.js';
+import { sendSystemaOffer } from './systema.js';
 
 const MIN = 60_000;
 const MAX_ATTEMPTS = 3;
@@ -127,7 +128,8 @@ async function runAudit(person) {
 }
 
 // Аудит з окремим запрошенням (після 1.12.2026): повідомлення без кнопки, далі пропозиція калькулятора.
-// Аудит, зроблений до появи калькулятора (запрошення немає): як раніше, кнопка «Діагностика» під останнім.
+// Аудит без запрошення (Claude не дописав блок ===ЗАПРОШЕННЯ===): одразу подарунок «СИСТЕМА» (з 23.12.2026),
+// далі ті самі кроки, що й після калькулятора (src/systema.js).
 async function sendAudit(person) {
   const tg = person.tg_id;
   const messages = JSON.parse(person.messages || '[]');
@@ -137,12 +139,18 @@ async function sendAudit(person) {
       const last = i === messages.length - 1;
       // Перше повідомлення починається із заголовка з texts/messages.md («ТВІЙ АУДИТ ГОТОВИЙ»).
       const text = i === 0 ? `${t(KEYS.auditHeader, { ig: person.ig })}\n\n${messages[i]}` : messages[i];
-      await sendFormatted(tg, text, last && !withCalculator ? { reply_markup: diagnosticsKeyboard() } : {});
+      await sendFormatted(tg, text);
       updatePerson(tg, { sent_parts: i + 1 });
       await sleep(2000);
     }
-    if (withCalculator) await offerCalculator(person);
-    const updated = updatePerson(tg, { status: STATUS.SENT, sent_at: Date.now() });
+    const fields = { status: STATUS.SENT, sent_at: Date.now() };
+    if (withCalculator) {
+      await offerCalculator(person);
+    } else {
+      await sendSystemaOffer(person);
+      fields.offer_at = Date.now();
+    }
+    const updated = updatePerson(tg, fields);
     console.log(`Аудит надіслано @${person.ig}`);
     syncRow(updated);
   } catch (e) {
@@ -158,3 +166,5 @@ async function sendAudit(person) {
     }
   }
 }
+
+export const _test = { sendAudit };

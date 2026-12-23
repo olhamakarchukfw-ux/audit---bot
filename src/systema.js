@@ -41,9 +41,11 @@ export async function sendNudge(person) {
 }
 
 // Запрошення на діагностику: після калькулятора — текст «Як закрити саме твою дірку…»,
-// інакше — персональне запрошення з аудиту (===ЗАПРОШЕННЯ===).
+// інакше — персональне запрошення з аудиту (===ЗАПРОШЕННЯ===), а якщо його немає — загальний текст.
 export async function sendDiagInvite(person) {
-  const text = person.calc_status === 'done' || !person.invite ? t(KEYS.calcInvite) : person.invite;
+  let text = t(KEYS.systemaDiagInvite);
+  if (person.calc_status === 'done') text = t(KEYS.calcInvite);
+  else if (person.invite) text = person.invite;
   await sendFormatted(person.tg_id, text, { reply_markup: diagnosticsKeyboard() });
 }
 

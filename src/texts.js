@@ -31,6 +31,7 @@ export const KEYS = {
   systemaNudge: 'СИСТЕМА — нагадування про подарунок',
   systemaButton: 'СИСТЕМА — кнопка',
   systemaBellaUrl: 'СИСТЕМА — посилання на бот Белли',
+  systemaDiagInvite: 'СИСТЕМА — запрошення на діагностику (аудит без запрошення)',
   channelInvite: 'Запрошення в канал',
   channelButton: 'Кнопка каналу',
   ownerAskCame: 'Ользі — питання, чи людина прийшла',
